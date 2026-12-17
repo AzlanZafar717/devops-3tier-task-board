@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-Tier Task Board</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    .row { display: flex; gap: 8px; margin-bottom: 16px; }
+    input { flex: 1; padding: 8px; font-size: 15px; }
+    button { padding: 8px 14px; font-size: 15px; cursor: pointer; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #ddd; }
+    .done { text-decoration: line-through; color: #777; }
+    .badge { font-size: 12px; color: #444; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <h1>3-Tier Task Board</h1>
+  <div id="status-banner" class="badge">Checking API &amp; DB...</div>
+
+  <form id="task-form" class="row">
+    <input id="task-input" type="text" placeholder="Enter a new task..." required />
+    <button id="add-btn" type="submit">Add Task</button>
+  </form>
+
+  <ul id="task-list"></ul>
+
+  <script>
+    const listEl = document.getElementById("task-list");
+    const formEl = document.getElementById("task-form");
+    const inputEl = document.getElementById("task-input");
+    const bannerEl = document.getElementById("status-banner");
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        bannerEl.textContent = `Status: ${data.status} | DB: ${data.db}`;
+      } catch (e) {
+        bannerEl.textContent = "Status: API unreachable";
+      }
+    }
+
+    async function loadTasks() {
+      const res = await fetch("/api/tasks");
+      const tasks = await res.json();
+      listEl.innerHTML = "";
+      tasks.forEach((t) => {
+        const li = document.createElement("li");
+        const span = document.createElement("span");
+        span.textContent = t.title;
+        if (t.completed) span.classList.add("done");
+
+        const actions = document.createElement("div");
+        const toggleBtn = document.createElement("button");
+        toggleBtn.textContent = t.completed ? "Undo" : "Done";
+        toggleBtn.onclick = async () => {
+          await fetch(`/api/tasks/${t.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ completed: !t.completed })
+          });
+          loadTasks();
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.textContent = "Delete";
+        delBtn.onclick = async () => {
+          await fetch(`/api/tasks/${t.id}`, { method: "DELETE" });
+          loadTasks();
+        };
+
+        actions.appendChild(toggleBtn);
+        actions.appendChild(delBtn);
+        li.appendChild(span);
+        li.appendChild(actions);
+        listEl.appendChild(li);
+      });
+    }
+
+    formEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = inputEl.value.trim();
+      if (!title) return;
+      await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title })
+      });
+      inputEl.value = "";
+      loadTasks();
+    });
+
+    loadHealth();
+    loadTasks();
+  </script>
+</body>
+</html>
