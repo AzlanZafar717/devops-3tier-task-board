@@ -19,7 +19,7 @@ services:
 
   backend:
     build:
-      context: ./devops-3tier-app/backend
+      context: ./backend
     container_name: taskboard-backend
     restart: unless-stopped
     environment:
@@ -39,7 +39,7 @@ services:
 
   frontend:
     build:
-      context: ./devops-3tier-app/frontend
+      context: ./frontend
     container_name: taskboard-frontend
     restart: unless-stopped
     ports:
