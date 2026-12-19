@@ -1,14 +1,24 @@
 pipeline {
+    pipeline {
     agent any
 
     environment {
-        APP_URL = 'http://13.60.157.95'
+        APP_HOST = '13.60.157.95'
+        APP_USER = 'ubuntu'
+        APP_DIR  = '/home/ubuntu/devops-3tier-task-board'
+        APP_URL  = 'http://13.60.157.95'
     }
 
     stages {
         stage('Deploy') {
             steps {
-                sh 'docker compose up -d --build'
+                sh '''
+                    ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new ${APP_USER}@${APP_HOST} "
+                        cd ${APP_DIR} &&
+                        git pull --ff-only &&
+                        docker compose up -d --build
+                    "
+                '''
             }
         }
 
