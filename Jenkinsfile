@@ -1,0 +1,38 @@
+pipeline {
+    agent any
+
+    environment {
+        APP_URL = 'http://13.60.157.95'
+    }
+
+    stages {
+        stage('Deploy') {
+            steps {
+                sh 'docker compose up -d --build'
+            }
+        }
+
+        stage('Selenium UI Smoke Test') {
+            steps {
+                sh '''
+                    set -e
+                    rm -f selenium_failure.png
+                    if [ -x /home/ubuntu/.venvs/selenium/bin/python ] && /home/ubuntu/.venvs/selenium/bin/python -c "import selenium" >/dev/null 2>&1; then
+                        PYTHON_BIN=/home/ubuntu/.venvs/selenium/bin/python
+                    else
+                        python3 -m venv .venv-selenium
+                        .venv-selenium/bin/pip install -q --upgrade pip
+                        .venv-selenium/bin/pip install -q selenium
+                        PYTHON_BIN=.venv-selenium/bin/python
+                    fi
+                    "$PYTHON_BIN" tests/test_ui.py
+                '''
+            }
+            post {
+                failure {
+                    archiveArtifacts artifacts: 'selenium_failure.png', allowEmptyArchive: true
+                }
+            }
+        }
+    }
+}
