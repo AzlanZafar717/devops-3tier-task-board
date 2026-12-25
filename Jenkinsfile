@@ -51,60 +51,34 @@ pipeline {
     post {
         always {
             script {
-                def buildStatus = currentBuild.currentResult ?: 'UNKNOWN'
-                withEnv(["BUILD_STATUS=${buildStatus}"]) {
+                def statusLabel = currentBuild.currentResult ?: 'UNKNOWN'
+                withEnv(["BUILD_STATUS=${statusLabel}"]) {
                     sh '''
                         TS=$(date +%s%N)
-                        PY_SCRIPT=$(mktemp /tmp/loki_payload.XXXXXX.py)
-                        PAYLOAD_FILE=$(mktemp /tmp/loki_payload.XXXXXX.json)
-                        RESP_FILE=$(mktemp /tmp/loki_resp.XXXXXX.txt)
-
-                        cat <<'PY' > "$PY_SCRIPT"
-import json, os, sys
-
-ts, status, job, build_num, app_host, app_url = sys.argv[1:7]
-
-def tail_file(path, n):
-    if not os.path.exists(path):
+                        PAYLOAD=$(python3 -c '
+import json, sys
+def tail(p, n):
+    try:
+        with open(p, "r", errors="replace") as f:
+            return "".join(f.readlines()[-n:])
+    except FileNotFoundError:
         return ""
-    with open(path, "r", errors="replace") as f:
-        return "".join(f.readlines()[-n:])
-
-parts = [
-    f"job={job} build={build_num} result={status} app_host={app_host} app_url={app_url}",
-    "--- DEPLOY LOG (last 40 lines) ---",
-    tail_file("deploy.log", 40),
-    "--- PYTEST LOG (last 60 lines) ---",
-    tail_file("pytest.log", 60),
-]
-
-payload = {
+ts, status, job, build, host, url, app = sys.argv[1:8]
+msg = "\\n".join([
+    f"job={job} build={build} result={status} app_host={host} app_url={url}",
+    "--- DEPLOY LOG (last 40 lines) ---", tail("deploy.log", 40),
+    "--- PYTEST LOG (last 60 lines) ---", tail("pytest.log", 60),
+])
+print(json.dumps({
     "streams": [{
-        "stream": {
-            "app": os.environ.get("APP_LABEL", "3tier-task-board"),
-            "source": "jenkins-ci",
-            "job": job,
-            "status": status,
-            "target": app_host,
-        },
-        "values": [[ts, "\n".join(parts)]],
+        "stream": {"app": app, "source": "jenkins-ci", "job": job, "status": status, "target": host},
+        "values": [[ts, msg]],
     }]
-}
-print(json.dumps(payload))
-PY
-
-                        python3 "$PY_SCRIPT" "$TS" "$BUILD_STATUS" "$JOB_NAME" "$BUILD_NUMBER" "$APP_HOST" "$APP_URL" > "$PAYLOAD_FILE"
-
-                        STATUS_CODE=$(curl -s -o "$RESP_FILE" -w "%{http_code}" \
-                            -X POST "${LOKI_URL}" \
-                            -H "Content-Type: application/json" \
-                            --data-binary @"$PAYLOAD_FILE" || true)
-
-                        echo "Loki HTTP status: ${STATUS_CODE}"
-                        if [ -s "$RESP_FILE" ]; then
-                            cat "$RESP_FILE"
-                        fi
-                        rm -f "$PY_SCRIPT" "$PAYLOAD_FILE" "$RESP_FILE"
+}))
+' "$TS" "$BUILD_STATUS" "$JOB_NAME" "$BUILD_NUMBER" "$APP_HOST" "$APP_URL" "$APP_LABEL")
+                        curl -i -s -X POST "${LOKI_URL}" \
+                          -H "Content-Type: application/json" \
+                          --data-binary "$PAYLOAD" || true
                     '''
                 }
             }
