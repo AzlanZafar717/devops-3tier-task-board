@@ -50,28 +50,52 @@ pipeline {
 
     post {
         always {
-            sh '''
-                TS=$(date +%s%N)
-                SUMMARY_FILE=$(mktemp)
-                {
-                  echo "job=${JOB_NAME} build=${BUILD_NUMBER} result=${currentResult} app_host=${APP_HOST} app_url=${APP_URL}"
-                  if [ -f deploy.log ]; then
-                    echo "--- DEPLOY LOG (last 40 lines) ---"
-                    tail -n 40 deploy.log
-                  fi
-                  if [ -f pytest.log ]; then
-                    echo "--- PYTEST LOG (last 60 lines) ---"
-                    tail -n 60 pytest.log
-                  fi
-                } > "$SUMMARY_FILE"
+            script {
+                def buildStatus = currentBuild.currentResult ?: 'UNKNOWN'
+                withEnv(["BUILD_STATUS=${buildStatus}"]) {
+                    sh '''
+                        TS=$(date +%s%N)
+                        STATUS_CODE=$(python3 - "$TS" "$BUILD_STATUS" "$JOB_NAME" "$BUILD_NUMBER" "$APP_HOST" "$APP_URL" <<'PY' | curl -s -o /tmp/loki_resp.txt -w "%{http_code}" -X POST "${LOKI_URL}" -H "Content-Type: application/json" --data-binary @- || true
+import json, os, sys
 
-                MSG=$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' "$SUMMARY_FILE")
-                rm -f "$SUMMARY_FILE"
+ts, status, job, build_num, app_host, app_url = sys.argv[1:7]
 
-                curl -sf -X POST "${LOKI_URL}" \
-                  -H "Content-Type: application/json" \
-                  --data-raw "{\"streams\":[{\"stream\":{\"app\":\"${APP_LABEL}\",\"source\":\"jenkins-ci\",\"job\":\"${JOB_NAME}\",\"status\":\"${currentResult}\",\"target\":\"${APP_HOST}\"},\"values\":[[\"${TS}\",${MSG}]]}]}" || true
-            '''
+def tail_file(path, n):
+    if not os.path.exists(path):
+        return ""
+    with open(path, "r", errors="replace") as f:
+        return "".join(f.readlines()[-n:])
+
+parts = [
+    f"job={job} build={build_num} result={status} app_host={app_host} app_url={app_url}",
+    "--- DEPLOY LOG (last 40 lines) ---",
+    tail_file("deploy.log", 40),
+    "--- PYTEST LOG (last 60 lines) ---",
+    tail_file("pytest.log", 60),
+]
+
+payload = {
+    "streams": [{
+        "stream": {
+            "app": os.environ.get("APP_LABEL", "3tier-task-board"),
+            "source": "jenkins-ci",
+            "job": job,
+            "status": status,
+            "target": app_host,
+        },
+        "values": [[ts, "\n".join(parts)]],
+    }]
+}
+print(json.dumps(payload))
+PY
+                        echo "Loki HTTP status: ${STATUS_CODE}"
+                        if [ -f /tmp/loki_resp.txt ]; then
+                            cat /tmp/loki_resp.txt
+                            rm -f /tmp/loki_resp.txt
+                        fi
+                    '''
+                }
+            }
         }
     }
 }
