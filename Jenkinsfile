@@ -55,7 +55,11 @@ pipeline {
                 withEnv(["BUILD_STATUS=${buildStatus}"]) {
                     sh '''
                         TS=$(date +%s%N)
-                        STATUS_CODE=$(python3 - "$TS" "$BUILD_STATUS" "$JOB_NAME" "$BUILD_NUMBER" "$APP_HOST" "$APP_URL" <<'PY' | curl -s -o /tmp/loki_resp.txt -w "%{http_code}" -X POST "${LOKI_URL}" -H "Content-Type: application/json" --data-binary @- || true
+                        PY_SCRIPT=$(mktemp /tmp/loki_payload.XXXXXX.py)
+                        PAYLOAD_FILE=$(mktemp /tmp/loki_payload.XXXXXX.json)
+                        RESP_FILE=$(mktemp /tmp/loki_resp.XXXXXX.txt)
+
+                        cat <<'PY' > "$PY_SCRIPT"
 import json, os, sys
 
 ts, status, job, build_num, app_host, app_url = sys.argv[1:7]
@@ -88,11 +92,19 @@ payload = {
 }
 print(json.dumps(payload))
 PY
+
+                        python3 "$PY_SCRIPT" "$TS" "$BUILD_STATUS" "$JOB_NAME" "$BUILD_NUMBER" "$APP_HOST" "$APP_URL" > "$PAYLOAD_FILE"
+
+                        STATUS_CODE=$(curl -s -o "$RESP_FILE" -w "%{http_code}" \
+                            -X POST "${LOKI_URL}" \
+                            -H "Content-Type: application/json" \
+                            --data-binary @"$PAYLOAD_FILE" || true)
+
                         echo "Loki HTTP status: ${STATUS_CODE}"
-                        if [ -f /tmp/loki_resp.txt ]; then
-                            cat /tmp/loki_resp.txt
-                            rm -f /tmp/loki_resp.txt
+                        if [ -s "$RESP_FILE" ]; then
+                            cat "$RESP_FILE"
                         fi
+                        rm -f "$PY_SCRIPT" "$PAYLOAD_FILE" "$RESP_FILE"
                     '''
                 }
             }
