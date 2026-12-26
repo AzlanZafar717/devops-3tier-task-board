@@ -2,13 +2,15 @@ pipeline {
     agent any
 
     environment {
-        APP_HOST    = '51.20.4.237'
-        APP_USER    = 'ubuntu'
-        APP_DIR     = '/home/ubuntu/devops-3tier-task-board'
-        APP_URL     = 'http://51.20.4.237'
-        LOKI_URL    = 'http://127.0.0.1:3100/loki/api/v1/push'
-        APP_LABEL   = '3tier-task-board'
-        TRIVY_CACHE = '/var/lib/jenkins/.cache/trivy'
+        APP_HOST      = '51.20.4.237'
+        APP_USER      = 'ubuntu'
+        APP_DIR       = '/home/ubuntu/devops-3tier-task-board'
+        APP_URL       = 'http://51.20.4.237'
+        LOKI_URL      = 'http://127.0.0.1:3100/loki/api/v1/push'
+        APP_LABEL     = '3tier-task-board'
+        TRIVY_CACHE   = '/var/lib/jenkins/.cache/trivy'
+        SONAR_URL     = 'http://16.170.140.171:9000'
+        SONAR_SCANNER = 'sonarsource/sonar-scanner-cli'
     }
 
     stages {
@@ -47,6 +49,27 @@ pipeline {
             post {
                 always {
                     archiveArtifacts artifacts: 'trivy-reports/*.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        set -e
+                        rm -f sonar.log
+                        docker run --rm \
+                          -e SONAR_HOST_URL="${SONAR_URL}" \
+                          -e SONAR_TOKEN="${SONAR_TOKEN}" \
+                          -v "${WORKSPACE}:/usr/src" \
+                          "${SONAR_SCANNER}" 2>&1 | tee sonar.log
+                    '''
+                }
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'sonar.log', allowEmptyArchive: true
                 }
             }
         }
@@ -106,6 +129,7 @@ def tail(p, n):
 ts, status, job, build, host, url, app = sys.argv[1:8]
 msg = "\\n".join([
     f"job={job} build={build} result={status} app_host={host} app_url={url}",
+    "--- SONAR LOG (last 30 lines) ---", tail("sonar.log", 30),
     "--- DEPLOY LOG (last 40 lines) ---", tail("deploy.log", 40),
     "--- PYTEST LOG (last 60 lines) ---", tail("pytest.log", 60),
 ])
