@@ -2,15 +2,55 @@ pipeline {
     agent any
 
     environment {
-        APP_HOST  = '13.60.157.95'
-        APP_USER  = 'ubuntu'
-        APP_DIR   = '/home/ubuntu/devops-3tier-task-board'
-        APP_URL   = 'http://13.60.157.95'
-        LOKI_URL  = 'http://127.0.0.1:3100/loki/api/v1/push'
-        APP_LABEL = '3tier-task-board'
+        APP_HOST    = '13.60.157.95'
+        APP_USER    = 'ubuntu'
+        APP_DIR     = '/home/ubuntu/devops-3tier-task-board'
+        APP_URL     = 'http://13.60.157.95'
+        LOKI_URL    = 'http://127.0.0.1:3100/loki/api/v1/push'
+        APP_LABEL   = '3tier-task-board'
+        TRIVY_CACHE = '/var/lib/jenkins/.cache/trivy'
     }
 
     stages {
+        stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    set -e
+                    rm -rf trivy-reports
+                    mkdir -p trivy-reports
+
+                    trivy --config "" --cache-dir "${TRIVY_CACHE}" fs \
+                      --scanners vuln,misconfig,secret \
+                      --severity HIGH,CRITICAL \
+                      --exit-code 0 \
+                      --format table \
+                      --output trivy-reports/fs-report.txt .
+
+                    : > trivy-reports/images-report.txt
+                    for img in nginx:1.27-alpine python:3.12-slim; do
+                        {
+                            echo "=== ${img} ==="
+                            trivy --config "" --cache-dir "${TRIVY_CACHE}" image \
+                              --severity HIGH,CRITICAL \
+                              --exit-code 0 \
+                              --format table "${img}"
+                            echo ""
+                        } >> trivy-reports/images-report.txt
+                    done
+
+                    echo "--- FILESYSTEM SCAN ---"
+                    cat trivy-reports/fs-report.txt
+                    echo "--- IMAGE SCAN (TAIL) ---"
+                    tail -n 60 trivy-reports/images-report.txt
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-reports/*.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
         stage('Deploy') {
             steps {
                 sh '''
