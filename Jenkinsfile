@@ -2,10 +2,10 @@ pipeline {
     agent any
 
     environment {
-        APP_HOST    = '13.60.157.95'
+        APP_HOST    = '51.20.4.237'
         APP_USER    = 'ubuntu'
         APP_DIR     = '/home/ubuntu/devops-3tier-task-board'
-        APP_URL     = 'http://13.60.157.95'
+        APP_URL     = 'http://51.20.4.237'
         LOKI_URL    = 'http://127.0.0.1:3100/loki/api/v1/push'
         APP_LABEL   = '3tier-task-board'
         TRIVY_CACHE = '/var/lib/jenkins/.cache/trivy'
@@ -77,7 +77,7 @@ pipeline {
                         .venv-selenium/bin/pip install -q selenium pytest
                         PYTHON_BIN=.venv-selenium/bin/python
                     fi
-                    "$PYTHON_BIN" -m pytest tests/test_ui.py 2>&1 | tee pytest.log
+                    APP_URL="${APP_URL}" BASE_URL="${APP_URL}" "$PYTHON_BIN" -m pytest tests/test_ui.py 2>&1 | tee pytest.log
                 '''
             }
             post {
